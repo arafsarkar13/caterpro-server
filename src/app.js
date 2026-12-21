@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { connectDB } from "./config/db.js";
+import authRoutes from "./modules/auth/auth.routes.js";
 
 const app = express();
 
@@ -26,6 +27,7 @@ async function health(req, res) {
 
 app.get("/", health);
 app.get("/api/health", health);
+app.use("/api", authRoutes);
 
 // Unknown route
 app.use((req, res) => {
