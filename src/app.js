@@ -2,7 +2,8 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { connectDB } from "./config/db.js";
-import authRoutes from "./modules/auth/auth.routes.js";
+import routes from "./routes.js";
+import { HttpError } from "./utils/httpError.js";
 
 const app = express();
 
@@ -12,6 +13,7 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
 
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: true })); // SSLCommerz sends form data
 
 // Health check: confirms the server is up and tells us whether MongoDB is reachable.
 async function health(req, res) {
@@ -27,7 +29,19 @@ async function health(req, res) {
 
 app.get("/", health);
 app.get("/api/health", health);
-app.use("/api", authRoutes);
+
+// Every other API route needs the database
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error(error);
+    res.status(503).json({ success: false, message: "Database is not available right now" });
+  }
+});
+
+app.use("/api", routes);
 
 // Unknown route
 app.use((req, res) => {
@@ -36,6 +50,18 @@ app.use((req, res) => {
 
 // Unexpected errors
 app.use((err, req, res, next) => {
+  if (err instanceof HttpError) {
+    return res.status(err.status).json({ success: false, message: err.message });
+  }
+  if (err.name === "ValidationError") {
+    return res.status(400).json({ success: false, message: Object.values(err.errors)[0]?.message || "Invalid data" });
+  }
+  if (err.name === "CastError") {
+    return res.status(400).json({ success: false, message: "Invalid id" });
+  }
+  if (err.code === 11000) {
+    return res.status(409).json({ success: false, message: "That already exists" });
+  }
   console.error(err);
   res.status(500).json({ success: false, message: "Something went wrong on the server" });
 });

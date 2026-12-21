@@ -20,6 +20,10 @@ Check it at http://localhost:5000/api/health
 | `MONGODB_URI` | MongoDB Atlas connection string |
 | `CLIENT_URL` | Allowed frontend origin(s) for CORS, comma-separated |
 | `AUTH_URL` | Address of the client app that issues login tokens (no trailing slash) |
+| `SERVER_URL` | Public address of this server (payment gateway sends customers back here) |
+| `SSLC_STORE_ID`, `SSLC_STORE_PASSWORD`, `SSLC_IS_LIVE` | SSLCommerz sandbox credentials |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini key and model for the CaterPro Assistant |
+| `DEMO_MANAGER_EMAIL` | Only for `npm run seed:demo` |
 
 ## Deploying to Vercel
 

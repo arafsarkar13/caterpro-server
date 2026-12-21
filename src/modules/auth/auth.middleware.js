@@ -90,7 +90,14 @@ export async function verifyToken(req, res, next) {
       return res.status(403).json({ success: false, message: "Your account is deactivated" });
     }
 
-    req.user = { id: payload.sub, email: user.email, name: user.name, role: user.role || "customer" };
+    req.user = {
+      id: payload.sub,
+      email: user.email,
+      name: user.name,
+      image: user.image || "",
+      phone: user.phone || "",
+      role: user.role || "customer",
+    };
     next();
   } catch (error) {
     console.error(error);
