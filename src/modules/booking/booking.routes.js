@@ -98,6 +98,40 @@ router.get("/manager", verifyToken, requireRole("manager"), async (req, res) => 
   res.json({ success: true, data: items });
 });
 
+// ---------- Manager: bookings for the event calendar (one month at a time) ----------
+router.get("/manager/calendar", verifyToken, requireRole("manager"), async (req, res) => {
+  const month = String(req.query.month || "");
+  let start;
+  let end;
+
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    start = new Date(`${month}-01T00:00:00.000Z`);
+    end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+  } else {
+    start = new Date();
+    start.setUTCDate(1);
+    start.setUTCHours(0, 0, 0, 0);
+    end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+  }
+
+  const items = await Booking.find({
+    manager: req.user.id,
+    status: { $in: ["confirmed", "preparation", "in_progress", "completed"] },
+    eventDate: { $gte: start, $lt: end },
+  })
+    .select("packageName eventDate location guestCount totalAmount status paymentStatus customerName")
+    .sort({ eventDate: 1 })
+    .lean();
+
+  res.json({
+    success: true,
+    data: items,
+    month: start.toISOString().slice(0, 7),
+  });
+});
+
 // ---------- Admin: all bookings with search and filters ----------
 router.get("/", verifyToken, requireRole("admin"), async (req, res) => {
   const { search, manager, status, paymentStatus, from, to, awaiting } = req.query;
