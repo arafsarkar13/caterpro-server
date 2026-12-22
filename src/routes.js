@@ -11,6 +11,7 @@ import userRoutes from "./modules/user/user.routes.js";
 import statsRoutes from "./modules/stats/stats.routes.js";
 import aiRoutes from "./modules/ai/ai.routes.js";
 import wishlistRoutes from "./modules/wishlist/wishlist.routes.js";
+import partnerRoutes from "./modules/partner/partner-application.routes.js";
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.use("/admin", userRoutes);
 router.use("/stats", statsRoutes);
 router.use("/ai", aiRoutes);
 router.use("/wishlist", wishlistRoutes);
+router.use("/partner-applications", partnerRoutes);
 
 export default router;
