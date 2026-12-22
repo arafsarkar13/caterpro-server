@@ -23,6 +23,7 @@ Check it at http://localhost:5000/api/health
 | `SERVER_URL` | Public address of this server (payment gateway sends customers back here) |
 | `SSLC_STORE_ID`, `SSLC_STORE_PASSWORD`, `SSLC_IS_LIVE` | SSLCommerz sandbox credentials |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini key and model for the CaterPro Assistant |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Optional SMTP settings for email notifications |
 | `DEMO_MANAGER_EMAIL` | Only for `npm run seed:demo` |
 
 ## Deploying to Vercel
