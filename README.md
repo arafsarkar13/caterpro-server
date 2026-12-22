@@ -5,7 +5,7 @@ management platform.
 
 - **Repository:** https://github.com/arafsarkar13/caterpro-server
 - **Client repository:** https://github.com/arafsarkar13/caterpro-client
-- **Live API:** _To be added before submission_
+- **Live API:** https://caterpro-server-10.vercel.app/
 
 ## Purpose
 
