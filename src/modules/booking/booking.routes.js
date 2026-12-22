@@ -9,6 +9,10 @@ import { Transaction } from "../payment/payment.model.js";
 import { Review } from "../review/review.model.js";
 import { notify } from "../notification/notification.model.js";
 import { buildQuotationPdf } from "./quotation.js";
+import {
+  sendBookingRequestEmail,
+  sendBookingDecisionEmail,
+} from "../../utils/email.js";
 
 const router = Router();
 
@@ -76,6 +80,9 @@ router.post("/", verifyToken, requireRole("customer"), async (req, res) => {
   });
 
   await notify(pkg.manager, `New booking request for "${pkg.name}" (${details.guestCount} guests).`, booking._id);
+  if (manager?.email) {
+    sendBookingRequestEmail({ to: manager.email, booking: booking.toObject() }).catch(() => {});
+  }
   res.status(201).json({ success: true, data: booking });
 });
 
@@ -231,6 +238,14 @@ router.patch("/:id/decision", verifyToken, requireRole("manager"), async (req, r
       : `Your booking for "${booking.packageName}" was declined by the caterer.`,
     booking._id
   );
+  if (booking.customerEmail) {
+    sendBookingDecisionEmail({
+      to: booking.customerEmail,
+      booking: booking.toObject(),
+      decision,
+      reason: booking.rejectReason,
+    }).catch(() => {});
+  }
   res.json({ success: true, data: booking });
 });
 

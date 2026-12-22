@@ -6,6 +6,7 @@ import { Booking } from "../booking/booking.model.js";
 import { Transaction } from "./payment.model.js";
 import { createSession, validatePayment } from "./sslcommerz.js";
 import { notify } from "../notification/notification.model.js";
+import { sendPaymentEmail } from "../../utils/email.js";
 
 const router = Router();
 
@@ -96,6 +97,9 @@ async function confirmPayment(transaction, valId) {
       await Booking.updateOne({ _id: transaction.booking }, { paymentStatus: "paid", paidAt: new Date() });
       await notify(transaction.customer, `Payment of ${transaction.amount} BDT received. Thank you!`, transaction.booking);
       await notify(transaction.manager, `Payment of ${transaction.amount} BDT received for "${transaction.packageName}".`, transaction.booking);
+      if (transaction.customerEmail) {
+        sendPaymentEmail({ to: transaction.customerEmail, transaction: updated.toObject() }).catch(() => {});
+      }
     }
     return true;
   } catch (error) {
