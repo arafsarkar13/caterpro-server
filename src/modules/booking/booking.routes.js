@@ -8,6 +8,7 @@ import { Package } from "../package/package.model.js";
 import { Transaction } from "../payment/payment.model.js";
 import { Review } from "../review/review.model.js";
 import { notify } from "../notification/notification.model.js";
+import { buildQuotationPdf } from "./quotation.js";
 
 const router = Router();
 
@@ -139,6 +140,25 @@ router.get("/:id", verifyToken, async (req, res) => {
   const awaitingPayment = booking.status === "completed" && booking.paymentStatus !== "paid";
 
   res.json({ success: true, data: { ...booking, transactions, review, awaitingPayment } });
+});
+
+// ---------- Download quotation PDF (available once the booking is accepted) ----------
+router.get("/:id/quotation", verifyToken, async (req, res) => {
+  const booking = await Booking.findById(req.params.id).lean();
+  if (!booking) throw new HttpError(404, "Booking not found");
+
+  const allowed =
+    req.user.role === "admin" || booking.customer === req.user.id || booking.manager === req.user.id;
+  if (!allowed) throw new HttpError(403, "You cannot download this quotation");
+
+  if (["pending", "rejected", "cancelled"].includes(booking.status)) {
+    throw new HttpError(409, "Quotation is available after the booking is accepted");
+  }
+
+  const pdf = await buildQuotationPdf(booking);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="quotation-${booking._id}.pdf"`);
+  res.send(pdf);
 });
 
 // ---------- Customer: cancel while pending ----------
