@@ -12,6 +12,7 @@ const router = Router();
 
 const clientUrl = () => (process.env.AUTH_URL || "").replace(/\/+$/, "");
 const serverUrl = () => (process.env.SERVER_URL || "").replace(/\/+$/, "");
+const awaitingPaymentMatch = { status: "completed", paymentStatus: { $nin: ["paid", "refunded"] } };
 
 // ---------- Customer: start a payment ----------
 router.post("/init", verifyToken, requireRole("customer"), async (req, res) => {
@@ -157,7 +158,7 @@ router.get("/mine", verifyToken, requireRole("customer"), async (req, res) => {
 router.get("/manager", verifyToken, requireRole("manager"), async (req, res) => {
   const [items, awaiting] = await Promise.all([
     Transaction.find({ manager: req.user.id }).select("-gatewayResponse").sort({ createdAt: -1 }),
-    Booking.find({ manager: req.user.id, status: "completed", paymentStatus: { $ne: "paid" } }).sort({ completedAt: -1 }),
+    Booking.find({ manager: req.user.id, ...awaitingPaymentMatch }).sort({ completedAt: -1 }),
   ]);
   const received = items.filter((t) => t.status === "paid").reduce((sum, t) => sum + t.amount, 0);
   const pending = awaiting.reduce((sum, b) => sum + b.totalAmount, 0);
@@ -176,12 +177,33 @@ router.get("/", verifyToken, requireRole("admin"), async (req, res) => {
     filter.$or = [{ customerName: pattern }, { tranId: pattern }, { managerName: pattern }];
   }
 
-  const [items, total, revenue] = await Promise.all([
+  const [items, total, revenue, awaitingBookings, awaitingTotals] = await Promise.all([
     Transaction.find(filter).select("-gatewayResponse").sort({ createdAt: -1 }).skip(skip).limit(limit),
     Transaction.countDocuments(filter),
     Transaction.aggregate([{ $match: { status: "paid" } }, { $group: { _id: null, total: { $sum: "$amount" } } }]),
+    Booking.find(awaitingPaymentMatch)
+      .select("packageName customerName managerName totalAmount eventDate completedAt paymentStatus status")
+      .sort({ completedAt: -1 })
+      .limit(20)
+      .lean(),
+    Booking.aggregate([{ $match: awaitingPaymentMatch }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: "$totalAmount" } } }]),
   ]);
-  res.json({ success: true, data: items, total, page, pages: Math.ceil(total / limit) || 1, totalRevenue: revenue[0]?.total || 0 });
+
+  const awaiting = awaitingTotals[0] || { count: 0, amount: 0 };
+  res.json({
+    success: true,
+    data: items,
+    total,
+    page,
+    pages: Math.ceil(total / limit) || 1,
+    totalRevenue: revenue[0]?.total || 0,
+    awaitingPayment: awaitingBookings,
+    summary: {
+      received: revenue[0]?.total || 0,
+      pending: awaiting.amount,
+      awaitingCount: awaiting.count,
+    },
+  });
 });
 
 // Admin: record that a paid transaction was refunded (the money is returned through SSLCommerz itself)

@@ -48,6 +48,40 @@ function addHistory(status) {
   return { $push: { statusHistory: { status, at: new Date() } } };
 }
 
+function applyStatusFilter(req, filter) {
+  if (!req.query.status) return;
+  const list = String(req.query.status).split(",").filter((s) => BOOKING_STATUSES.includes(s));
+  if (list.length) filter.status = { $in: list };
+}
+
+function monthBounds(month) {
+  let start;
+  let end;
+
+  if (/^\d{4}-\d{2}$/.test(String(month || ""))) {
+    start = new Date(`${month}-01T00:00:00.000Z`);
+    end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+  } else {
+    start = new Date();
+    start.setUTCDate(1);
+    start.setUTCHours(0, 0, 0, 0);
+    end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+  }
+
+  return { start, end };
+}
+
+async function sendBookingList(req, res, baseFilter = {}) {
+  const filter = { ...baseFilter };
+  applyStatusFilter(req, filter);
+  if (req.user.role === "admin" && req.query.manager) filter.manager = String(req.query.manager);
+
+  const items = await Booking.find(filter).sort({ eventDate: 1 });
+  res.json({ success: true, data: items });
+}
+
 // ---------- Customer: create a booking ----------
 router.post("/", verifyToken, requireRole("customer"), async (req, res) => {
   const pkg = await Package.findOne({
@@ -107,21 +141,7 @@ router.get("/manager", verifyToken, requireRole("manager"), async (req, res) => 
 
 // ---------- Manager: bookings for the event calendar (one month at a time) ----------
 router.get("/manager/calendar", verifyToken, requireRole("manager"), async (req, res) => {
-  const month = String(req.query.month || "");
-  let start;
-  let end;
-
-  if (/^\d{4}-\d{2}$/.test(month)) {
-    start = new Date(`${month}-01T00:00:00.000Z`);
-    end = new Date(start);
-    end.setUTCMonth(end.getUTCMonth() + 1);
-  } else {
-    start = new Date();
-    start.setUTCDate(1);
-    start.setUTCHours(0, 0, 0, 0);
-    end = new Date(start);
-    end.setUTCMonth(end.getUTCMonth() + 1);
-  }
+  const { start, end } = monthBounds(req.query.month);
 
   const items = await Booking.find({
     manager: req.user.id,
@@ -129,6 +149,36 @@ router.get("/manager/calendar", verifyToken, requireRole("manager"), async (req,
     eventDate: { $gte: start, $lt: end },
   })
     .select("packageName eventDate location guestCount totalAmount status paymentStatus customerName")
+    .sort({ eventDate: 1 })
+    .lean();
+
+  res.json({
+    success: true,
+    data: items,
+    month: start.toISOString().slice(0, 7),
+  });
+});
+
+// ---------- Admin: booking requests and active events across the platform ----------
+router.get("/admin/requests", verifyToken, requireRole("admin"), async (req, res) => {
+  await sendBookingList(req, res);
+});
+
+router.get("/admin/events", verifyToken, requireRole("admin"), async (req, res) => {
+  await sendBookingList(req, res);
+});
+
+// ---------- Admin: event calendar (one month at a time, optionally filtered by manager) ----------
+router.get("/admin/calendar", verifyToken, requireRole("admin"), async (req, res) => {
+  const { start, end } = monthBounds(req.query.month);
+  const filter = {
+    status: { $in: ["confirmed", "preparation", "in_progress", "completed"] },
+    eventDate: { $gte: start, $lt: end },
+  };
+  if (req.query.manager) filter.manager = String(req.query.manager);
+
+  const items = await Booking.find(filter)
+    .select("packageName eventDate location guestCount totalAmount status paymentStatus customerName managerName")
     .sort({ eventDate: 1 })
     .lean();
 
@@ -151,7 +201,7 @@ router.get("/", verifyToken, requireRole("admin"), async (req, res) => {
   if (["unpaid", "pending", "paid", "failed", "refunded"].includes(paymentStatus)) filter.paymentStatus = paymentStatus;
   if (awaiting === "true") {
     filter.status = "completed";
-    filter.paymentStatus = { $ne: "paid" };
+    filter.paymentStatus = { $nin: ["paid", "refunded"] };
   }
   const dates = {};
   if (from && !isNaN(new Date(from))) dates.$gte = new Date(from);
@@ -178,7 +228,7 @@ router.get("/:id", verifyToken, async (req, res) => {
     Transaction.find({ booking: booking._id }).sort({ createdAt: -1 }).select("-gatewayResponse").lean(),
     Review.findOne({ booking: booking._id }).lean(),
   ]);
-  const awaitingPayment = booking.status === "completed" && booking.paymentStatus !== "paid";
+  const awaitingPayment = booking.status === "completed" && !["paid", "refunded"].includes(booking.paymentStatus);
 
   res.json({ success: true, data: { ...booking, transactions, review, awaitingPayment } });
 });
@@ -215,8 +265,8 @@ router.patch("/:id/cancel", verifyToken, requireRole("customer"), async (req, re
   res.json({ success: true, data: booking });
 });
 
-// ---------- Manager: accept or reject a pending request ----------
-router.patch("/:id/decision", verifyToken, requireRole("manager"), async (req, res) => {
+// ---------- Manager or admin: accept or reject a pending request ----------
+router.patch("/:id/decision", verifyToken, requireRole("manager", "admin"), async (req, res) => {
   const { decision, reason } = req.body;
   if (!["accept", "reject"].includes(decision)) throw new HttpError(400, "Decision must be accept or reject");
 
@@ -224,37 +274,48 @@ router.patch("/:id/decision", verifyToken, requireRole("manager"), async (req, r
   const update = { status, ...addHistory(status) };
   if (status === "rejected") update.rejectReason = String(reason || "").trim().slice(0, 300);
 
-  const booking = await Booking.findOneAndUpdate(
-    { _id: req.params.id, manager: req.user.id, status: "pending" },
-    update,
-    { new: true }
-  );
+  const filter = { _id: req.params.id, status: "pending" };
+  if (req.user.role === "manager") filter.manager = req.user.id;
+
+  const booking = await Booking.findOneAndUpdate(filter, update, { new: true });
   if (!booking) throw new HttpError(409, "This request is not pending any more");
 
   await notify(
     booking.customer,
     status === "confirmed"
       ? `Good news! Your booking for "${booking.packageName}" was accepted. No payment is needed now.`
-      : `Your booking for "${booking.packageName}" was declined by the caterer.`,
+      : `Your booking for "${booking.packageName}" was declined by ${req.user.role === "admin" ? "the platform admin" : "the caterer"}.`,
     booking._id
   );
+  if (req.user.role === "admin") {
+    await notify(
+      booking.manager,
+      status === "confirmed"
+        ? `Admin accepted the booking request for "${booking.packageName}".`
+        : `Admin declined the booking request for "${booking.packageName}".`,
+      booking._id
+    );
+  }
   if (booking.customerEmail) {
     sendBookingDecisionEmail({
       to: booking.customerEmail,
       booking: booking.toObject(),
       decision,
       reason: booking.rejectReason,
+      actor: req.user.role,
     }).catch(() => {});
   }
   res.json({ success: true, data: booking });
 });
 
-// ---------- Manager: move the event forward  confirmed > preparation > in_progress > completed ----------
+// ---------- Manager or admin: move the event forward  confirmed > preparation > in_progress > completed ----------
 const NEXT_STATUS = { confirmed: "preparation", preparation: "in_progress", in_progress: "completed" };
 
-router.patch("/:id/progress", verifyToken, requireRole("manager"), async (req, res) => {
-  const booking = await Booking.findOne({ _id: req.params.id, manager: req.user.id });
-  if (!booking) throw new HttpError(404, "Booking not found");
+router.patch("/:id/progress", verifyToken, requireRole("manager", "admin"), async (req, res) => {
+  const booking = await Booking.findById(req.params.id);
+  if (!booking || (req.user.role === "manager" && booking.manager !== req.user.id)) {
+    throw new HttpError(404, "Booking not found");
+  }
 
   const next = NEXT_STATUS[booking.status];
   if (!next) throw new HttpError(409, "This booking cannot move forward");
@@ -273,6 +334,9 @@ router.patch("/:id/progress", verifyToken, requireRole("manager"), async (req, r
     completed: `Your event "${updated.packageName}" is completed. You can now pay ${updated.totalAmount} BDT.`,
   };
   await notify(updated.customer, messages[next], updated._id);
+  if (req.user.role === "admin") {
+    await notify(updated.manager, `Admin moved "${updated.packageName}" to ${next.replace(/_/g, " ")}.`, updated._id);
+  }
   res.json({ success: true, data: updated });
 });
 

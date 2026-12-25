@@ -23,6 +23,7 @@ router.use("/payments", paymentRoutes);
 router.use("/reviews", reviewRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/manager/profile", profileRoutes);
+router.use("/admin/manager-profiles", profileRoutes);
 router.use("/admin", userRoutes);
 router.use("/stats", statsRoutes);
 router.use("/ai", aiRoutes);

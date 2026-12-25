@@ -100,11 +100,12 @@ Never commit `.env`. Keep `.env.example` free of real credentials.
 | `/api/auth` | Token/session helpers used by protected routes |
 | `/api/categories` | Category CRUD (admin) |
 | `/api/packages` | Public package listing, details, manager/admin CRUD |
-| `/api/bookings` | Booking lifecycle, manager calendar, PDF quotation |
+| `/api/bookings` | Booking lifecycle, manager/admin requests/events/calendar, PDF quotation |
 | `/api/payments` | SSLCommerz session, callbacks, IPN, payment history |
 | `/api/reviews` | Package reviews |
 | `/api/notifications` | In-app notification list and read state |
 | `/api/manager/profile` | Manager business profile |
+| `/api/admin/manager-profiles` | Admin-managed manager business profiles |
 | `/api/admin` | User/role management (admin) |
 | `/api/stats` | Aggregated analytics for all dashboards |
 | `/api/ai` | CaterPro Assistant chat |

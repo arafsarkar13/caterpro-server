@@ -59,8 +59,9 @@ export async function sendBookingRequestEmail({ to, booking }) {
   return sendEmail({ to, subject, text });
 }
 
-export async function sendBookingDecisionEmail({ to, booking, decision, reason }) {
+export async function sendBookingDecisionEmail({ to, booking, decision, reason, actor = "manager" }) {
   const accepted = decision === "accept";
+  const declinedBy = actor === "admin" ? "the platform admin" : "the caterer";
   const subject = accepted
     ? `Booking accepted: ${booking.packageName}`
     : `Booking declined: ${booking.packageName}`;
@@ -69,7 +70,7 @@ export async function sendBookingDecisionEmail({ to, booking, decision, reason }
     "",
     accepted
       ? `Good news! Your booking for "${booking.packageName}" was accepted.`
-      : `Your booking for "${booking.packageName}" was declined by the caterer.`,
+      : `Your booking for "${booking.packageName}" was declined by ${declinedBy}.`,
     reason ? `Reason: ${reason}` : "",
     "",
     accepted

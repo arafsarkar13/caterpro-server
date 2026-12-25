@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { verifyToken, requireRole } from "../auth/auth.middleware.js";
 import { HttpError, escapeRegex, getPaging } from "../../utils/httpError.js";
 import { getManagerInfo, getManagerInfoMap } from "../../utils/managers.js";
+import { usersCollection, userFilter } from "../../utils/users.js";
 import { Package, MENU_CATEGORIES } from "./package.model.js";
 import { Category } from "../category/category.model.js";
 import { Booking } from "../booking/booking.model.js";
@@ -60,6 +61,20 @@ export async function cleanPackage(body) {
     additionalInfo,
     isAvailable: body.isAvailable === undefined ? true : Boolean(body.isAvailable),
   };
+}
+
+// Managers create packages for themselves; admins must choose an active manager account.
+async function resolvePackageManager(req) {
+  if (req.user.role === "manager") return req.user.id;
+
+  const managerId = String(req.body.managerId || "").trim();
+  if (!managerId) throw new HttpError(400, "Choose the manager this package belongs to");
+
+  const manager = await usersCollection().findOne({ ...userFilter(managerId), role: "manager" });
+  if (!manager) throw new HttpError(404, "Manager not found");
+  if (manager.isActive === false) throw new HttpError(400, "This manager account is deactivated");
+
+  return String(manager._id);
 }
 
 // ---------- Public: search, filter, sort, paginate (done in MongoDB, not in the browser) ----------
@@ -124,6 +139,24 @@ router.get("/admin/all", verifyToken, requireRole("admin"), async (req, res) => 
   res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) || 1 });
 });
 
+// ---------- Admin: one package for editing, including hidden packages ----------
+router.get("/admin/:id", verifyToken, requireRole("admin"), async (req, res) => {
+  const item = await Package.findOne({ _id: req.params.id, isDeleted: false })
+    .populate("category", "name")
+    .lean();
+  if (!item) throw new HttpError(404, "Package not found");
+
+  const manager = await getManagerInfo(item.manager);
+  res.json({
+    success: true,
+    data: {
+      ...item,
+      managerName: manager?.displayName || "Unknown",
+      managerInfo: manager,
+    },
+  });
+});
+
 // ---------- Public: one package with its full menu and the caterer's details ----------
 router.get("/:id", async (req, res) => {
   const item = await Package.findOne({ _id: req.params.id, isVisible: true, isDeleted: false })
@@ -135,10 +168,11 @@ router.get("/:id", async (req, res) => {
   res.json({ success: true, data: { ...item, manager } });
 });
 
-// ---------- Manager: create ----------
-router.post("/", verifyToken, requireRole("manager"), async (req, res) => {
+// ---------- Manager: create for self; admin: create for an approved manager ----------
+router.post("/", verifyToken, requireRole("manager", "admin"), async (req, res) => {
   const data = await cleanPackage(req.body);
-  const created = await Package.create({ ...data, manager: req.user.id });
+  const manager = await resolvePackageManager(req);
+  const created = await Package.create({ ...data, manager });
   res.status(201).json({ success: true, data: created });
 });
 
